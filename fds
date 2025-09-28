@@ -1,0 +1,139 @@
+import os
+import json
+import logging
+import requests
+from typing import List
+from datetime import datetime
+import time
+
+# 配置日志
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(message)s",
+    handlers=[
+        logging.FileHandler("crawler.log", encoding="utf-8"),
+        logging.StreamHandler()
+    ]
+)
+
+class TweetData:
+    def __init__(self, id, text, created_at, likes, retweets):
+        self.id = id
+        self.text = text
+        self.created_at = created_at
+        self.likes = likes
+        self.retweets = retweets
+
+class TwitterContentCrawler:
+    def __init__(self, api_key: str):
+        self.api_key = api_key
+        self.base_url = "https://twitter.good6.top/api/base/apitools/userTimeline"
+
+    def crawl_user_tweets(self, user_id: str, max_tweets=10) -> List[TweetData]:
+        logging.info(f"开始爬取用户 ID {user_id} 的推文")
+
+        params = {
+            "apiKey": self.api_key,
+            "resFormat": "json",
+            "userId": user_id,
+            "count": max_tweets
+        }
+
+        headers = {"accept": "*/*"}
+
+        try:
+            response = requests.get(self.base_url, params=params, headers=headers)
+            logging.info(f"请求 URL: {response.url.replace(self.api_key, '***')}")
+            logging.info(f"API 响应状态码: {response.status_code}")
+
+            print(f"API 原始响应数据: {response.text}")
+
+            if response.status_code == 200:
+                json_data = response.json()
+                print(f"API 解析后的 JSON 数据: {json.dumps(json_data, indent=2, ensure_ascii=False)}")
+
+                if json_data.get("code") == 1:
+                    tweets_data = json_data.get("data", [])
+                    if tweets_data:
+                        return [self._process_tweet(tweet) for tweet in tweets_data]
+                    else:
+                        logging.info(f"用户 ID {user_id} 没有可用的推文")
+                else:
+                    error_message = json_data.get("msg", "Unknown error")
+                    logging.error(f"爬取用户 ID {user_id} 推文时发生错误: {error_message}")
+            else:
+                logging.error(f"API 请求失败，状态码: {response.status_code}")
+
+        except Exception as e:
+            logging.error(f"爬取用户 ID {user_id} 推文时发生异常: {str(e)}")
+            print(f"发生异常: {str(e)}")
+
+        return []
+
+    def _process_tweet(self, tweet) -> TweetData:
+        return TweetData(
+            id=tweet.get("id"),
+            text=tweet.get("text"),
+            created_at=tweet.get("created_at"),
+            likes=tweet.get("public_metrics", {}).get("like_count"),
+            retweets=tweet.get("public_metrics", {}).get("retweet_count")
+        )
+
+class DataStorage:
+    def save_as_json(self, tweets: List[TweetData], filename: str):
+        data = [tweet.__dict__ for tweet in tweets]
+        with open(filename, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2, default=str)
+        logging.info(f"保存了 {len(tweets)} 条推文到 {filename}")
+
+def main(TARGET_USER_IDS=None):
+    print("程序开始执行")
+    logging.info("程序开始执行")
+
+    # 确保 data 目录存在
+    if not os.path.exists("data"):
+        os.makedirs("data")
+
+    # 使用 API 密钥
+    api_key = "1496292210VFJ2NkpyZUV"
+
+    # 初始化组件
+    crawler = TwitterContentCrawler(api_key)
+    storage = DataStorage()
+
+    # 如果没有提供 TARGET_USER_IDS，使用默认列表
+    if TARGET_USER_IDS is None:
+        TARGET_USER_IDS = ["950486
+    # 执行爬取任务
+    for user_id in TARGET_USER_IDS:
+        print(f"\n开始处理用户 ID: {user_id}")
+        retries = 3
+        while retries > 0:
+            try:
+                print(f"尝试爬取用户 ID {user_id} 的推文... (剩余尝试次数: {retries})")
+                tweets = crawler.crawl_user_tweets(user_id)
+                if tweets:
+                    filename = f"data/user_{user_id}_{datetime.now().date()}.json"
+                    storage.save_as_json(tweets, filename)
+                    print(f"成功保存 {len(tweets)} 条用户 ID {user_id} 的推文")
+                    break
+                else:
+                    print(f"没有找到用户 ID {user_id} 的推文")
+                    break
+            except Exception as e:
+                print(f"处理用户 ID {user_id} 时发生错误: {str(e)}")
+                retries -= 1
+                if retries > 0:
+                    print(f"将在 5 秒后重试...")
+                    time.sleep(5)
+                else:
+                    print(f"已达到最大重试次数，跳过用户 ID {user_id}")
+
+    print("\n所有用户处理完毕")
+    print("程序执行完毕")
+    logging.info("程序执行完毕")
+
+if __name__ == "__main__":
+    main()
+
+print("脚本执行结束")
